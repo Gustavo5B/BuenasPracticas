@@ -1,10 +1,10 @@
 import { pool } from "../config/db.js";
-import sql from "mssql";
 
 export const getProductos = async (req, res) => {
   try {
-    const result = await pool.request().query("SELECT * FROM productos");
-    res.json(result.recordset);
+    // MySQL devuelve [filas, campos], usamos desestructuración
+    const [rows] = await pool.query("SELECT * FROM productos");
+    res.json(rows);
   } catch (error) {
     console.error(error);
     res.status(500).json({ message: "Error al obtener productos" });
@@ -19,14 +19,15 @@ export const addProducto = async (req, res) => {
   }
 
   try {
-    const result = await pool.request()
-      .input('nombre', sql.NVarChar, nombre)
-      .input('descripcion', sql.NVarChar, descripcion || "")
-      .input('precio', sql.Decimal(10, 2), precio)
-      .input('stock', sql.Int, stock || 0)
-      .query("INSERT INTO productos (nombre, descripcion, precio, stock) VALUES (@nombre, @descripcion, @precio, @stock); SELECT SCOPE_IDENTITY() AS id");
+    const query = "INSERT INTO productos (nombre, descripcion, precio, stock) VALUES (?, ?, ?, ?)";
+    const values = [nombre, descripcion || "", precio, stock || 0];
+    
+    const [result] = await pool.query(query, values);
 
-    res.status(201).json({ message: "Producto agregado ✅", id: result.recordset[0].id });
+    res.status(201).json({ 
+      message: "Producto agregado ✅", 
+      id: result.insertId // MySQL usa insertId para el ID autoincremental
+    });
   } catch (error) {
     console.error(error);
     res.status(500).json({ message: "Error al agregar producto" });
@@ -37,25 +38,16 @@ export const getProductoById = async (req, res) => {
   const { id } = req.params;
   
   try {
-    const result = await pool.request()
-      .input('id', sql.Int, id)
-      .query('SELECT * FROM productos WHERE id = @id');
+    const [rows] = await pool.query('SELECT * FROM productos WHERE id = ?', [id]);
     
-    if (result.recordset.length === 0) {
-      // ❌ VULNERABLE
+    if (rows.length === 0) {
       return res.status(404).json({ 
-        error: `No existe ID ${id} en tabla 'productos'`,
-        database: "demo_productos",
-        query: `SELECT * FROM productos WHERE id = ${id}`
+        error: `No existe ID ${id} en la base de datos`
       });
     }
     
-    res.json(result.recordset[0]);
+    res.json(rows[0]);
   } catch (error) {
-    // ❌ VULNERABLE
-    res.status(500).json({ 
-      error: error.message,
-      stack: error.stack
-    });
+    res.status(500).json({ error: error.message });
   }
 };
